@@ -1,0 +1,86 @@
+#-----------------------------------------------------------------------------#
+#
+#                           FIDO2 demonstrator for sshd 
+# 
+# Tim Greaves <tim.greaves@imperial.ac.uk> 
+# Wednesday 4th December 2024 16:15:03 UTC
+#
+#-----------------------------------------------------------------------------#
+#
+# This is a container demonstrating a minimal setup for an ssh server
+#   authenticating with, and only with, FIDO2 backed with a hardware key.
+#
+# Useful documentation:
+#   https://developers.yubico.com/SSH/Securing_SSH_with_FIDO2.html
+#
+#-----------------------------------------------------------------------------#
+#
+# The yubikey method required:
+#
+# - Fido2 key with a pin set (via Yubikey Manager)
+# - key generated using the key:
+#      ssh-keygen -t ecdsa-sk -O resident -O verify-required -C "Yubikey"
+# - key added to the local agent:
+#      eval "$(ssh-agent -s; SSH_ASKPASS=/usr/bin/ssh-askpass)"
+# - public key copied in to the container as below
+#
+#-----------------------------------------------------------------------------#
+#
+# The OS X build also required:
+#
+# - Brew install of openssh, as the OS X bundled version doesn't come with
+#      libfido2 in at least some versions of OS X
+# - Rebuilt libfido2, available with:
+#      brew install michaelroosz/ssh/libsk-libfido2-install
+# - Follow the instructions at the end of the install to get libraries
+#      in the correct places (run the supplied commands)
+# - Explicitly using the rebuilt provider with:
+#      export SSH_SK_PROVIDER=/usr/local/lib/libsk-libfido2.dylib
+#
+# Documentation of fixes for OS X at:
+#   https://github.com/Yubico/libfido2/issues/464
+#   https://superuser.com/questions/1804740/yubikey-ssh-authentication-fails-with-signing-failed-for-ecdsa-sk
+#
+#-----------------------------------------------------------------------------#
+
+FROM ubuntu:noble 
+
+# Update the system
+RUN apt-get update && \
+    apt-get -y dist-upgrade && \ 
+    rm -rf /var/lib/apt/lists/*
+
+# Install ssh server
+RUN apt-get update && \
+    apt-get -y install openssh-server && \
+    rm -rf /var/lib/apt/lists/*
+
+# Set up runtime directories (seems not to happen automatically)
+RUN mkdir /run/sshd
+
+# Add a test user
+RUN useradd -ms /bin/bash user
+RUN echo 'user:HappyRobotPenguin' | chpasswd 
+
+## Configure sshd
+# Disable passwords
+RUN sed -i 's/#PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
+# Allow keys
+RUN sed -i 's/#PubkeyAuthentication yes/PubkeyAuthentication yes/' /etc/ssh/sshd_config
+# Run on a test port
+RUN sed -i 's/#Port 22/Port 2022/' /etc/ssh/sshd_config
+# Force verification of the key
+RUN echo "PubkeyAuthOptions verify-required" >> /etc/ssh/sshd_config
+# Only allow security-key-backed keys (modern and legacy to support old keys);
+#   (This disables all other key types - possibly not what's required or 
+#   desired on production servers!) 
+RUN echo "PubkeyAcceptedAlgorithms sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com" >> /etc/ssh/sshd_config
+
+# Add the user's key to the container (tweak for your key if required)
+RUN mkdir /home/user.ssh
+ADD id_ecdsa_sk.pub /home/user/.ssh/authorized_keys
+RUN chown -R user.user /home/user/.ssh
+
+# Final configuration of the container for runtime
+EXPOSE 2022
+CMD ["/usr/sbin/sshd", "-D"]
