@@ -77,7 +77,7 @@ RUN echo "PubkeyAuthOptions verify-required" >> /etc/ssh/sshd_config
 RUN echo "PubkeyAcceptedAlgorithms sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com" >> /etc/ssh/sshd_config
 
 # Add the user's key to the container (tweak for your key if required)
-RUN mkdir /home/user.ssh
+RUN mkdir /home/user/.ssh
 ADD id_ecdsa_sk.pub /home/user/.ssh/authorized_keys
 RUN chown -R user.user /home/user/.ssh
 
